@@ -4,6 +4,8 @@ import android.app.Application
 import android.net.Uri
 import android.util.Log
 import androidx.lifecycle.*
+import dagger.hilt.android.lifecycle.HiltViewModel
+import jakarta.inject.Inject
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.catch
@@ -29,13 +31,15 @@ private val empty = Post(
     likes = 0,
     published = 0,
 )
+@HiltViewModel
+class PostViewModel @Inject constructor(
 
-class PostViewModel(application: Application) : AndroidViewModel(application) {
+    private val repository: PostRepository
+) : ViewModel() {
     // упрощённый вариант
     private val _scrollToTop = SingleLiveEvent<Unit>()
     val scrollToTop: LiveData<Unit> = _scrollToTop
-    private val repository: PostRepository =
-        PostRepositoryImpl(AppDb.getInstance(context = application).postDao())
+
 
     private val _selectedImageUri = MutableLiveData<Uri?>()
     val selectedImageUri: LiveData<Uri?> = _selectedImageUri
@@ -123,33 +127,36 @@ class PostViewModel(application: Application) : AndroidViewModel(application) {
     }
 
 
-        fun save() {
+    fun save() {
+        edited.value?.let { postToSave ->
+            _postCreated.value = Unit
+            viewModelScope.launch {
+                try {
+                    // Получаем Uri картинки из LiveData (это чтение, оно в порядке)
+                    val imageUri = selectedImageUri.value
 
-            edited.value?.let { postToSave ->
-                _postCreated.value = Unit
-                viewModelScope.launch {
-                    try {
-                        // Получаем Uri картинки из LiveData
-                        val imageUri = selectedImageUri.value
-                        if (imageUri == null) {
+                    if (imageUri == null) {
+                        repository.save(postToSave)
+                    } else {
+                        repository.saveWithImage(postToSave, imageUri)
 
-                            repository.save(postToSave)
-                        } else {
-
-                            repository.saveWithImage(postToSave, imageUri)
-                        }
-                        _dataState.value = FeedModelState()
-
-                    } catch (e: Exception) {
-                        _dataState.value = FeedModelState(error = true)
+                        // --- ИСПРАВЛЕНИЕ ---
+                        // Используем postValue() вместо value = для изменения LiveData из фонового потока.
+                        // Это безопасно и решает ошибку компиляции.
+                        _selectedImageUri.postValue(null)
                     }
+
+                    _dataState.value = FeedModelState()
+
+                } catch (e: Exception) {
+                    _dataState.value = FeedModelState(error = true)
                 }
-
             }
-
-            edited.value = empty
         }
 
+        // Создаем новый экземпляр Post для очистки формы
+        edited.value = empty
+    }
     fun edit(post: Post) {
         edited.value = post
     }

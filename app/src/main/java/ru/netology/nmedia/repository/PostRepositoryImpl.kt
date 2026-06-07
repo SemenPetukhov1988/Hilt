@@ -3,6 +3,8 @@ package ru.netology.nmedia.repository
 import android.net.Uri
 import android.util.Log
 import androidx.lifecycle.*
+import jakarta.inject.Inject
+import jakarta.inject.Singleton
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.*
@@ -25,13 +27,18 @@ import ru.netology.nmedia.error.UnknownError
 import java.io.File
 import java.io.IOException
 
-class PostRepositoryImpl(private val dao: PostDao,) : PostRepository {
+
+class PostRepositoryImpl @Inject constructor(
+    private val dao: PostDao,
+    val apiService: PostsApiService
+) : PostRepository {
+
     override val data = dao.getAll()
         .map(List<PostEntity>::toDto)
         .flowOn(Dispatchers.Default)
 
     override suspend fun fetchAndSaveInitialPosts() {
-        val response = PostsApi.service.getAll()
+        val response = apiService.getAll()
         if (response.isSuccessful) {
             val serverPosts = response.body() ?: return
 
@@ -84,7 +91,7 @@ class PostRepositoryImpl(private val dao: PostDao,) : PostRepository {
 
     override suspend fun refreshPosts() {
 
-        val response = PostsApi.service.getAll()
+        val response = apiService.getAll()
         if (response.isSuccessful) {
             val serverPosts = response.body() ?: return
 
@@ -117,7 +124,7 @@ class PostRepositoryImpl(private val dao: PostDao,) : PostRepository {
 
     override suspend fun getAll() {
         try {
-            val response = PostsApi.service.getAll()
+            val response = apiService.getAll()
             if (!response.isSuccessful) {
                 throw ApiError(response.code(), response.message())
             }
@@ -134,7 +141,7 @@ class PostRepositoryImpl(private val dao: PostDao,) : PostRepository {
     override fun getNewerCount(id: Long): Flow<Int> = flow {
         while (true) {
             delay(10_000L)
-            val response = PostsApi.service.getNewer(id)
+            val response = apiService.getNewer(id)
             if (!response.isSuccessful) {
                 throw ApiError(response.code(), response.message())
             }
@@ -151,7 +158,7 @@ class PostRepositoryImpl(private val dao: PostDao,) : PostRepository {
     override suspend fun save(post: Post) {
 
         try {
-            val response = PostsApi.service.save(post)
+            val response = apiService.save(post)
             if (!response.isSuccessful) {
                 throw ApiError(response.code(), response.message())
             }
@@ -196,7 +203,7 @@ class PostRepositoryImpl(private val dao: PostDao,) : PostRepository {
         val body = MultipartBody.Part.createFormData("file", file.name, requestFile)
 
         // 3. Выполняем сетевой запрос.
-        val response = PostsApi.service.uploadImage(body)
+        val response = apiService.uploadImage(body)
 
         // 4. Если ответ успешный, возвращаем тело (Media).
         // Если нет - кидаем ошибку.
@@ -212,7 +219,7 @@ class PostRepositoryImpl(private val dao: PostDao,) : PostRepository {
         dao.removeById(id)
 
         try {
-            val response = PostsApi.service.removeById(id)
+            val response = apiService.removeById(id)
             if (!response.isSuccessful) {
                 throw ApiError(response.code(), response.message())
             }
@@ -226,9 +233,9 @@ class PostRepositoryImpl(private val dao: PostDao,) : PostRepository {
         try {
             val post = dao.getPostById(id)
             if (post.likedByMe) {
-                PostsApi.service.likeById(id)
+                apiService.likeById(id)
             } else {
-                PostsApi.service.dislikeById(id)
+                apiService.dislikeById(id)
             }
         } catch (e: Exception) {
             dao.likeById(id)
